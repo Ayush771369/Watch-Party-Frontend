@@ -891,12 +891,6 @@ function RoomPage() {
               <div className="participant-list">{participants.map((person) => <div className="participant" key={person.nickname}><div className={`avatar ${person.color}`}>{person.initial}</div><strong>{person.nickname}</strong><span className={`role ${person.role === 'host' ? 'host-role' : ''}`}>{person.role}</span></div>)}</div>
             </section>
 
-            <section className="panel invite-panel">
-              <div className="panel-title coral-title">INVITE FRIENDS</div>
-              <p>Bring the whole crew. This room is better together.</p>
-              <div className="invite-link"><span>watchparty.tv/r/{roomId}</span><button type="button" aria-label="Copy room link" onClick={() => navigator.clipboard?.writeText(`https://watchparty.tv/r/${roomId}`)}>⧉</button></div>
-            </section>
-
             <section className="panel chat-panel">
               <div className="panel-title pink-title">CHAT <span>● LIVE</span></div>
               <div className="chat-history" aria-live="polite">{chatMessages.map((message, index) => <div className={`message-row ${message.role === 'system' ? 'other' : 'mine'}`} key={`${message.nickname}-${index}`}><div className="message-meta"><strong>{message.nickname}</strong><time>{message.time}</time></div><div className={`message-bubble ${message.color}`}>{message.text}</div></div>)}</div>
