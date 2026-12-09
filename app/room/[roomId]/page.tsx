@@ -495,7 +495,8 @@ function RoomPage() {
   // Handle chat input send — migrated to connection.send(...)
   const handleSendChat = () => {
     const trimmed = chatInput.trim()
-    if (!trimmed || userRole === null) { return }
+    if (!trimmed) { return }
+    if (userRole === null) { return }
     connection.send({ type: 'chat_message', nickname: nickname || 'Anonymous', message: trimmed })
     setChatInput('')
   }
@@ -507,7 +508,10 @@ function RoomPage() {
     if (!trimmed) { setNicknameError('Nickname cannot be empty'); return }
     if (trimmed.length < NICKNAME_MIN) { setNicknameError(`Nickname must be at least ${NICKNAME_MIN} character`); return }
     if (trimmed.length > NICKNAME_MAX) { setNicknameError(`Nickname must be at most ${NICKNAME_MAX} characters`); return }
-    connection.send({ type: 'nickname', nickname: trimmed })
+    // Only send nickname if WebSocket is connected
+    if (connection.wsStatus === 'connected') {
+      connection.send({ type: 'nickname', nickname: trimmed })
+    }
     setNickname(trimmed)
     setNicknameError('')
     // Note: setIsNicknameProvided(true) is NOT set here per Phase 1 rules.
@@ -765,13 +769,7 @@ function RoomPage() {
 
             {/* Video info overlay with playback status tag */}
             <div className="video-info">
-              <div className="eyebrow">NIGHTLY FEATURE</div>
               <h1>{room?.filename}</h1>
-              {room && (
-                <div className="status-tag">
-                  {isPlayingState ? 'PLAYING' : 'PAUSED'}
-                </div>
-              )}
             </div>
           </section>
 
@@ -850,38 +848,6 @@ function RoomPage() {
               </div>
             </div>
           </div>
-
-          {/* HOST POWERS toolbar - shown only to host */}
-          {isHost && (
-            <div className="host-toolbar">
-              <span className="host-toolbar-heading">HOST POWERS</span>
-              <div style={{ padding: '4px 0', borderBottom: '1px solid var(--ink)', marginBottom: '8px' }} />
-              <button
-                className="host-toolbar-button host-pause-all"
-                aria-label="Pause all playback"
-                onClick={() => {
-                  // Use connection.send which internally checks wsRef.current.readyState
-                  connection.send({ type: 'playback_update', action: 'pause', playback_position_seconds: videoRef.current?.currentTime || 0 })
-                }}
-              >
-                PAUSE ALL
-              </button>
-              <button
-                className="host-toolbar-button host-lock-room"
-                aria-label="Lock room"
-                onClick={() => { setError('Lock room is not supported by the current backend') }}
-              >
-                LOCK ROOM
-              </button>
-              <button
-                className="host-toolbar-button host-remove-viewer"
-                aria-label="Remove viewer"
-                onClick={() => { setError('Remove viewer is not supported by the current backend') }}
-              >
-                REMOVE VIEWER
-              </button>
-            </div>
-          )}
 
           <aside className="room-lounge">
             {nicknamePrompt()}

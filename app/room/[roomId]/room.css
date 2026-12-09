@@ -2,11 +2,11 @@
 
 :root { --cream:#f5e6cb; --ink:#171717; --cyan:#35bbd2; --pink:#f04491; --yellow:#ffd34e; --coral:#f46b4e; }
 .room-page { min-height:100vh; background-color:var(--cream); color:var(--ink); padding:28px clamp(18px,4vw,64px) 54px; font-family:var(--font-barlow), sans-serif; background-image:radial-gradient(#17171733 1.6px,transparent 1.6px); background-size:22px 22px; }
-.room-nav { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-.nav-header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; max-width: 1440px; margin: 0 auto; }
+.room-nav { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.nav-header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; max-width: 1440px; }
 .brand-logo { display: flex; align-items: center; gap: 6px; text-decoration: none; }
 .brand-icon { font-size:clamp(2rem,6vw,3rem); }
-.brand-name { font-family:var(--font-anton),sans-serif; font-size:clamp(2rem,4vw,3.2rem); letter-spacing:-.04em; line-height:.9; color:var(--yellow); -webkit-text-stroke:2px var(--ink); text-shadow:3px 4px 0 var(--ink); transform:rotate(-1deg); }
+.brand-name { font-family:var(--font-anton),sans-serif; font-size:clamp(2.5rem,5vw,4.8rem); letter-spacing:-.04em; line-height:.9; color:var(--yellow); -webkit-text-stroke:2px var(--ink); text-shadow:4px 5px 0 var(--ink); transform:rotate(-2deg); }
 .brand-name span { color:var(--coral); }
 .room-chip { display: flex; align-items: center; gap: 6px; background: var(--cream); border: 3px solid var(--ink); box-shadow: 4px 4px 0 var(--ink); padding: 8px 12px; }
 .room-chip small { font-family:var(--font-barlow); font-size:.7rem; margin-right:6px; }
