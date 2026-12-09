@@ -30,3 +30,5 @@ next-env.d.ts
 /memory
 /.claude
 /backups
+
+/design-reference

@@ -123,7 +123,7 @@ function useRoomConnection(
         setWsStatus('connected')
 
         // DO NOT reset reconnectAttempts on onopen per retry policy:
-        // "Reset attempts only after receiving a valid auth_response, not on onopen or cleanup."
+        // "Reset attempts only after receiving a valid auth_response, not on open or cleanup."
         // The backend auth_response is the legitimate signal that authentication succeeded.
 
         const storedHostSecret = localStorage.getItem(`host_secret_${roomId}`)
@@ -682,11 +682,11 @@ function RoomPage() {
               </span>
             </div>
             {isHost && (
-              <div className="host-identity-badge">Host</div>
+              <div className="host-nickname">{nickname || 'Host'}</div>
             )}
-            <div className="in-sync-indicator" title="Connected and synchronized via WebSocket">
+            <div className="sync-status" title="Connected and synchronized via WebSocket">
               <span className="status-dot"></span>
-              Live & Synced
+              {connection.wsStatus === 'connected' ? 'Live & Synced' : connection.wsStatus === 'connecting' ? 'Connecting' : 'Disconnected'}
             </div>
           </div>
 
@@ -759,6 +759,17 @@ function RoomPage() {
                   <p className="autoplay-gate-hint">
                     This only starts playback on your device — the host stays in control.
                   </p>
+                </div>
+              )}
+            </div>
+
+            {/* Video info overlay with playback status tag */}
+            <div className="video-info">
+              <div className="eyebrow">NIGHTLY FEATURE</div>
+              <h1>{room?.filename}</h1>
+              {room && (
+                <div className="status-tag">
+                  {isPlayingState ? 'PLAYING' : 'PAUSED'}
                 </div>
               )}
             </div>
