@@ -512,7 +512,6 @@ function RoomPage() {
     if (connection.wsStatus === 'connected') {
       connection.send({ type: 'nickname', nickname: trimmed })
     }
-    setNickname(trimmed)
     setNicknameError('')
     // Note: setIsNicknameProvided(true) is NOT set here per Phase 1 rules.
     // The UI reflects backend acknowledgment only (via nickname_accepted from backend).
