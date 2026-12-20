@@ -277,10 +277,12 @@ function useRoomConnection(
   // Sends only when WebSocket OPEN; drops silently if not open (same as original behavior).
   // No message queuing — Phase 2 evaluates queuing separately.
   // Reads wsRef.current directly — stable closure over current socket reference.
-  const send = useCallback((message: object) => {
+  const send = useCallback((message: object): boolean => {
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify(message))
+      return true
     }
+    return false
   }, [wsRef])
 
   return {
@@ -301,6 +303,7 @@ function RoomPage() {
 
   const [userRole, setUserRole] = useState<'host' | 'viewer' | null>(null)
   const [isNicknameProvided, setIsNicknameProvided] = useState(false)
+  const [isNicknameRequested, setIsNicknameRequested] = useState(false)
   const [nickname, setNickname] = useState('')
   const [nicknameError, setNicknameError] = useState('')
 
@@ -340,8 +343,8 @@ function RoomPage() {
     }
     else if (message.type === 'request_nickname') {
       setIsNicknameProvided(false)
-      setNickname('')
       setNicknameError('')
+      setIsNicknameRequested(true)
     }
     else if (message.type === 'participant_joined') {
       setParticipants(prev => {
@@ -386,11 +389,13 @@ function RoomPage() {
       setNickname(message.payload.nickname)
       setNicknameError('')
       setIsNicknameProvided(true)
+      setIsNicknameRequested(false)
     }
     else if (message.type === 'nickname_error') {
       setNicknameError(message.payload.message)
       setNickname('')
       setIsNicknameProvided(false)
+      setIsNicknameRequested(false)
     }
   }, API_BASE_URL)
 
@@ -508,10 +513,19 @@ function RoomPage() {
     if (!trimmed) { setNicknameError('Nickname cannot be empty'); return }
     if (trimmed.length < NICKNAME_MIN) { setNicknameError(`Nickname must be at least ${NICKNAME_MIN} character`); return }
     if (trimmed.length > NICKNAME_MAX) { setNicknameError(`Nickname must be at most ${NICKNAME_MAX} characters`); return }
-    // Only send nickname if WebSocket is connected
-    if (connection.wsStatus === 'connected') {
-      connection.send({ type: 'nickname', nickname: trimmed })
+
+    // Only submit once the backend has requested a nickname (after auth).
+    if (!isNicknameRequested) {
+      setNicknameError('Waiting for the server to request a nickname. Please wait.')
+      return
     }
+
+    // Verify the WebSocket is actually OPEN before sending; never silently discard.
+    if (!connection.send({ type: 'nickname', nickname: trimmed })) {
+      setNicknameError('Connection not ready. Please wait and try again.')
+      return
+    }
+
     setNicknameError('')
     // Note: setIsNicknameProvided(true) is NOT set here per Phase 1 rules.
     // The UI reflects backend acknowledgment only (via nickname_accepted from backend).
