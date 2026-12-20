@@ -395,7 +395,8 @@ function RoomPage() {
       setNicknameError(message.payload.message)
       setNickname('')
       setIsNicknameProvided(false)
-      setIsNicknameRequested(false)
+      // Keep isNicknameRequested true so the user can retry after a validation failure.
+      // The backend remains in its nickname registration loop waiting for a valid nickname.
     }
   }, API_BASE_URL)
 
