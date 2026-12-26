@@ -30,6 +30,7 @@ interface Participant {
 }
 
 interface ChatMessage {
+  id: string
   nickname: string
   role: 'host' | 'viewer' | 'system'
   name: string
@@ -303,13 +304,13 @@ function RoomPage() {
 
   const [userRole, setUserRole] = useState<'host' | 'viewer' | null>(null)
   const [isNicknameProvided, setIsNicknameProvided] = useState(false)
-  const [isNicknameRequested, setIsNicknameRequested] = useState(false)
   const [nickname, setNickname] = useState('')
   const [nicknameError, setNicknameError] = useState('')
 
   // Chat state
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([])
   const [chatInput, setChatInput] = useState('')
+  const [chatError, setChatError] = useState('')
   // Participants state
   const [participants, setParticipants] = useState<Participant[]>([])
 
@@ -320,13 +321,15 @@ function RoomPage() {
   const [wasVideoError, setWasVideoError] = useState(false)
   const [videoDuration, setVideoDuration] = useState(0)
   const [currentTime, setCurrentTime] = useState(0)
+  const [authoritativePlaybackState, setAuthoritativePlaybackState] = useState<PlaybackState | null>(null)
   const [copied, setCopied] = useState(false)
   const [copyFeedback, setCopyFeedback] = useState('')
 
   // Video refs
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  const progressTrackRef = useRef<HTMLDivElement | null>(null)
+  const chatHistoryRef = useRef<HTMLDivElement | null>(null)
   const latestStateRef = useRef<PlaybackState | null>(null)
-  const isProgrammaticChange = useRef(false)
 
   // Connection hook — owns WebSocket lifecycle; RoomPage retains all application state.
   // The onMessage callback below contains all the original WebSocket message handler logic.
@@ -335,49 +338,74 @@ function RoomPage() {
     // This callback receives forwarded messages from the hook.
     // It has access to all RoomPage state setters declared above via closure.
     if (message.type === 'state_sync' || message.type === 'playback_update') {
-      latestStateRef.current = {
+      const state: PlaybackState = {
         playback_position_seconds: message.payload.playback_position_seconds,
         is_playing: Boolean(message.payload.is_playing),
       }
-      setIsPlayingState(Boolean(message.payload.is_playing))
+      latestStateRef.current = state
+      setAuthoritativePlaybackState(state)
+      setIsPlayingState(state.is_playing)
     }
     else if (message.type === 'request_nickname') {
       setIsNicknameProvided(false)
       setNicknameError('')
-      setIsNicknameRequested(true)
+      // The backend is now in its nickname registration loop and will accept
+      // a nickname submission. userRole is already set from auth_response,
+      // which is the authoritative gate for submission.
     }
     else if (message.type === 'participant_joined') {
       setParticipants(prev => {
         if (prev.some(p => p.nickname === message.payload.nickname)) { return prev }
-        return [...prev, { nickname: message.payload.nickname, role: message.payload.role, initial: message.payload.nickname?.charAt(0) || '', color: message.payload.role === 'host' ? 'cyan' : 'white', connected_at: new Date() }]
+        return [...prev, { nickname: message.payload.nickname, role: message.payload.role, initial: message.payload.nickname?.charAt(0) || '', color: message.payload.role === 'host' ? 'cyan' : 'pink', connected_at: new Date() }]
       })
       setChatMessages(prev => {
-        return [...prev, { nickname: message.payload.nickname, role: 'system', name: message.payload.nickname, time: new Date().toLocaleTimeString(), color: 'coral', text: `${message.payload.nickname} joined the room.`, isSystemNotification: true, id: `${message.payload.nickname}-${Date.now()}` }]
+        const now = new Date()
+        return [...prev, { id: `${message.payload.nickname}-${now.getTime()}`, nickname: message.payload.nickname, role: 'system', name: message.payload.nickname, time: now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), color: 'coral', text: `${message.payload.nickname} joined the room.`, isSystemNotification: true }]
       })
     }
     else if (message.type === 'participant_left') {
       setParticipants(prev => prev.filter(p => p.nickname !== message.payload.nickname))
       setChatMessages(prev => {
-        return [...prev, { nickname: message.payload.nickname, role: 'system', name: message.payload.nickname, time: new Date().toLocaleTimeString(), color: 'coral', text: `${message.payload.nickname} left the room.`, isSystemNotification: true, id: `${message.payload.nickname}-${Date.now()}` }]
+        const now = new Date()
+        return [...prev, { id: `${message.payload.nickname}-${now.getTime()}`, nickname: message.payload.nickname, role: 'system', name: message.payload.nickname, time: now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), color: 'coral', text: `${message.payload.nickname} left the room.`, isSystemNotification: true }]
       })
     }
     else if (message.type === 'chat_message') {
       setChatMessages(prev => {
         const last = prev[prev.length - 1]
         if (last && last.nickname === message.payload.nickname && last.text === message.payload.message) { return prev }
+        const timestamp = message.payload.timestamp ? new Date(message.payload.timestamp) : new Date()
         return [
           ...prev,
-          { nickname: message.payload.nickname, role: message.payload.role, name: message.payload.nickname, time: message.payload.timestamp ? new Date(message.payload.timestamp).toLocaleTimeString() : '', color: 'coral', text: message.payload.message, isSystemNotification: false, id: message.payload.id || `${message.payload.nickname}-${Date.now()}` }
+          { id: message.payload.id || `${message.payload.nickname}-${timestamp.getTime()}`, nickname: message.payload.nickname, role: message.payload.role, name: message.payload.nickname, time: timestamp.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), color: message.payload.role === 'host' ? 'yellow' : 'cyan', text: message.payload.message, isSystemNotification: false }
         ]
       })
     }
     else if (message.type === 'participants') {
-      setParticipants(message.payload.participants)
+      setParticipants(message.payload.participants.map((participant: {
+        nickname: string
+        role: 'host' | 'viewer'
+        connected_at: string
+      }) => ({
+        ...participant,
+        initial: participant.nickname.charAt(0),
+        color: participant.role === 'host' ? 'cyan' : 'pink',
+        connected_at: new Date(participant.connected_at),
+      })))
     }
     else if (message.type === 'chat_history') {
-      setChatMessages(message.payload.messages.map((msg: { nickname: string; role: string; message: string; timestamp: Date; id: string }) => ({
-        nickname: msg.nickname, role: msg.role, text: msg.message, timestamp: msg.timestamp, id: msg.id
-      })))
+      setChatMessages(message.payload.messages.map((msg: { nickname: string; role: 'host' | 'viewer'; message: string; timestamp: string; id: string }) => {
+        const timestamp = new Date(msg.timestamp)
+        return {
+          id: msg.id,
+          nickname: msg.nickname,
+          role: msg.role,
+          name: msg.nickname,
+          time: Number.isNaN(timestamp.getTime()) ? '' : timestamp.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
+          text: msg.message,
+          color: msg.role === 'host' ? 'yellow' : 'cyan',
+        }
+      }))
     }
     else if (message.type === 'error') {
       setError(message.payload.message || 'Unknown error')
@@ -389,16 +417,19 @@ function RoomPage() {
       setNickname(message.payload.nickname)
       setNicknameError('')
       setIsNicknameProvided(true)
-      setIsNicknameRequested(false)
     }
     else if (message.type === 'nickname_error') {
       setNicknameError(message.payload.message)
       setNickname('')
       setIsNicknameProvided(false)
-      // Keep isNicknameRequested true so the user can retry after a validation failure.
-      // The backend remains in its nickname registration loop waiting for a valid nickname.
+      // The backend remains in the nickname loop unless its retry limit was reached.
     }
   }, API_BASE_URL)
+
+  useEffect(() => {
+    const history = chatHistoryRef.current
+    if (history) { history.scrollTop = history.scrollHeight }
+  }, [chatMessages])
 
   // ---- Room details fetching — in RoomPage, outside the hook ----
   // Runs once per roomId effect setup, NOT on every WebSocket reconnection.
@@ -432,16 +463,17 @@ function RoomPage() {
     // If video metadata is not ready (duration === 0), retain the latest
     // authoritative state pending metadata load. Do not seek or play yet;
     // handleLoadedMetadata will re-apply this pending state when ready.
-    if (video.duration === 0) {
+    if (video.readyState < HTMLMediaElement.HAVE_METADATA || !Number.isFinite(video.duration) && !Number.isPositiveInfinity(video.duration) || video.duration === 0) {
       latestStateRef.current = state
       return false
     }
 
-    isProgrammaticChange.current = true
-
     const target = state.playback_position_seconds
     if (typeof target === 'number' && Number.isFinite(target)) {
-      video.currentTime = target
+      const boundedTarget = Number.isFinite(video.duration)
+        ? Math.min(target, video.duration)
+        : target
+      video.currentTime = Math.max(0, boundedTarget)
     }
 
     if (state.is_playing) {
@@ -472,10 +504,6 @@ function RoomPage() {
       setAutoplayBlocked(false)
     }
 
-    setTimeout(() => {
-      isProgrammaticChange.current = false
-    }, 100)
-
     // Also update React state so the progress bar reflects the authoritative position
     if (videoRef.current) {
       setCurrentTime(videoRef.current.currentTime)
@@ -484,26 +512,37 @@ function RoomPage() {
     return true
   }, [])
 
-  // Apply state on mount
+  // Apply each authoritative update and retry once room/video metadata is ready.
   useEffect(() => {
-    if (room && latestStateRef.current) {
-      applyPlaybackState(latestStateRef.current)
+    if (authoritativePlaybackState) {
+      applyPlaybackState(authoritativePlaybackState)
     }
-  }, [room, applyPlaybackState])
+  }, [room, authoritativePlaybackState, applyPlaybackState])
 
   // ---- Send playback update to backend ----
   // Migrated from wsRef.current.send(...) to connection.send(...)
   const sendPlaybackUpdate = (action: 'play' | 'pause' | 'seek', time: number) => {
-    if (userRole !== 'host') { return }
-    connection.send({ type: 'playback_update', action, playback_position_seconds: time })
+    if (userRole !== 'host' || !isNicknameProvided) { return false }
+    if (!connection.send({ type: 'playback_update', action, playback_position_seconds: time })) {
+      console.error('Playback update was not sent because the WebSocket is not open.')
+      return false
+    }
+    return true
   }
 
   // Handle chat input send — migrated to connection.send(...)
   const handleSendChat = () => {
     const trimmed = chatInput.trim()
     if (!trimmed) { return }
-    if (userRole === null) { return }
-    connection.send({ type: 'chat_message', nickname: nickname || 'Anonymous', message: trimmed })
+    if (userRole === null || !isNicknameProvided) {
+      setChatError('Join the room with a nickname before chatting.')
+      return
+    }
+    if (!connection.send({ type: 'chat_message', message: trimmed })) {
+      setChatError('Chat is unavailable while reconnecting. Your message is still here to retry.')
+      return
+    }
+    setChatError('')
     setChatInput('')
   }
 
@@ -515,9 +554,10 @@ function RoomPage() {
     if (trimmed.length < NICKNAME_MIN) { setNicknameError(`Nickname must be at least ${NICKNAME_MIN} character`); return }
     if (trimmed.length > NICKNAME_MAX) { setNicknameError(`Nickname must be at most ${NICKNAME_MAX} characters`); return }
 
-    // Only submit once the backend has requested a nickname (after auth).
-    if (!isNicknameRequested) {
-      setNicknameError('Waiting for the server to request a nickname. Please wait.')
+    // Only submit once authenticated — auth_response confirms the backend is
+    // in its nickname registration loop and will accept a nickname.
+    if (userRole === null) {
+      setNicknameError('Waiting for authentication to complete. Please wait.')
       return
     }
 
@@ -540,22 +580,56 @@ function RoomPage() {
   // ---- Handle playback events from the video element ----
   const handlePlay = () => {
     setAutoplayBlocked(false)
-    if (videoRef.current) {
-      videoRef.current.play()
-    }
+    setIsPlayingState(true)
   }
 
   const handlePause = () => {
-    if (videoRef.current) {
-      videoRef.current.pause()
-    }
+    setIsPlayingState(false)
   }
 
   const handleSeeked = () => {
     if (videoRef.current) {
-      videoRef.current.currentTime = videoRef.current.currentTime
-      sendPlaybackUpdate('seek', videoRef.current.currentTime)
       setCurrentTime(videoRef.current.currentTime)
+    }
+  }
+
+  const seekToClientX = (clientX: number, broadcast: boolean) => {
+    const video = videoRef.current
+    const track = progressTrackRef.current
+    if (userRole !== 'host' || !isNicknameProvided || connection.wsStatus !== 'connected' || !video || !track || videoDuration <= 0) { return }
+
+    const bounds = track.getBoundingClientRect()
+    if (bounds.width <= 0) { return }
+
+    const ratio = Math.max(0, Math.min(1, (clientX - bounds.left) / bounds.width))
+    const targetTime = ratio * videoDuration
+    video.currentTime = targetTime
+    setCurrentTime(targetTime)
+    if (broadcast) { sendPlaybackUpdate('seek', targetTime) }
+  }
+
+  const handleHostPlaybackToggle = () => {
+    const video = videoRef.current
+    if (userRole !== 'host' || !isNicknameProvided || connection.wsStatus !== 'connected' || !video || isVideoLoading) { return }
+
+    if (video.paused) {
+      const playPromise = video.play()
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise
+          .then(() => { sendPlaybackUpdate('play', video.currentTime) })
+          .catch((err) => {
+            if (err && err.name === 'NotAllowedError') {
+              setAutoplayBlocked(true)
+            } else if (!err || err.name !== 'AbortError') {
+              console.error('Failed to start host playback:', err)
+            }
+          })
+      } else {
+        sendPlaybackUpdate('play', video.currentTime)
+      }
+    } else {
+      video.pause()
+      sendPlaybackUpdate('pause', video.currentTime)
     }
   }
 
@@ -590,7 +664,10 @@ function RoomPage() {
 
   const handleCanPlay = useCallback((e: React.SyntheticEvent) => {
     setIsVideoLoading(false)
-  }, [])
+    if (latestStateRef.current) {
+      applyPlaybackState(latestStateRef.current)
+    }
+  }, [applyPlaybackState])
 
   const handleError = useCallback((e: React.SyntheticEvent) => {
     setWasVideoError(true)
@@ -603,7 +680,6 @@ function RoomPage() {
     const video = videoRef.current
     if (!video) { return }
     const latest = latestStateRef.current
-    isProgrammaticChange.current = true
     if (latest && Number.isFinite(latest.playback_position_seconds)) {
       try { video.currentTime = latest.playback_position_seconds } catch (err) { console.warn('Could not seek before joining playback:', err) }
     }
@@ -615,11 +691,6 @@ function RoomPage() {
           if (err && err.name === 'NotAllowedError') { setAutoplayBlocked(true) }
           else if (!err || err.name !== 'AbortError') { console.error('Failed to start playback:', err) }
         })
-      .finally(() => {
-        setTimeout(() => { isProgrammaticChange.current = false }, 100)
-      })
-    } else {
-      setTimeout(() => { isProgrammaticChange.current = false }, 100)
     }
   }
 
@@ -700,11 +771,11 @@ function RoomPage() {
               </span>
             </div>
             {isHost && (
-              <div className="host-nickname">{nickname || 'Host'}</div>
+              <div className="host-nickname">HOST · {nickname || 'Host'}</div>
             )}
-            <div className="sync-status" title="Connected and synchronized via WebSocket">
-              <span className="status-dot"></span>
-              {connection.wsStatus === 'connected' ? 'Live & Synced' : connection.wsStatus === 'connecting' ? 'Connecting' : 'Disconnected'}
+            <div className={`sync-status ${connection.wsStatus}`} title="WebSocket connection status">
+              <span className="status-dot" />
+              {connection.wsStatus === 'connected' ? 'LIVE & SYNCED' : connection.wsStatus === 'connecting' ? 'CONNECTING' : 'DISCONNECTED'}
             </div>
           </div>
 
@@ -721,24 +792,15 @@ function RoomPage() {
         <main className="room-main-content">
           <section className="cinema-stage">
             <div className="video-viewport">
-              <div className="now-showing-ribbon">NOW SHOWING: {room?.filename}</div>
-              <div className="halftone" />
+              <div className="now-showing-ribbon">{room?.filename ? `NOW SHOWING: ${room.filename}` : 'NOW SHOWING'}</div>
+              <div className="halftone" aria-hidden="true" />
 
               {/* Central play button - appears when playback is paused, disappears during active playback */}
-              {!room && (
+              {room && !isPlayingState && (
                 <button
                   className="central-play-button"
-                  onClick={() => {
-                    if (videoRef.current) {
-                      if (videoRef.current.paused || videoRef.current.currentTime === 0) {
-                        videoRef.current.play()
-                      } else {
-                        videoRef.current.pause()
-                      }
-                      setIsPlayingState(!isPlayingState)
-                    }
-                  }}
-                  aria-label="Join playback"
+                  onClick={isHost ? handleHostPlaybackToggle : handleViewerJoinPlayback}
+                  aria-label={isHost ? 'Resume playback' : 'Join playback'}
                 >
                   <span className="central-play-triangle" />
                 </button>
@@ -792,17 +854,9 @@ function RoomPage() {
               {/* Play/pause button - reflects actual video playback state */}
               <button
                 className="video-play-pause-button"
-                onClick={() => {
-                  if (videoRef.current && !isVideoLoading) {
-                    if (isHost) {
-                      setIsPlayingState(prev => !prev)
-                      if (isPlayingState) { handlePause() }
-                      else { handlePlay() }
-                    }
-                  }
-                }}
+                onClick={handleHostPlaybackToggle}
                 aria-label={isHost ? (isPlayingState ? 'Pause playback' : 'Resume playback') : 'Playback is controlled by the host'}
-                disabled={!videoRef.current || isVideoLoading}
+                disabled={!videoRef.current || isVideoLoading || !isHost || !isNicknameProvided || connection.wsStatus !== 'connected'}
               >
                 {videoRef.current ? (videoRef.current.paused ? (
                 <span className="play-icon">▶️</span>
@@ -813,43 +867,35 @@ function RoomPage() {
               )}
               </button>
 
-              <div className="progress-track">
+              <div
+                className="progress-track"
+                data-disabled={!isHost || !isNicknameProvided || connection.wsStatus !== 'connected'}
+                ref={progressTrackRef}
+                onClick={(e: React.MouseEvent) => seekToClientX(e.clientX, true)}
+              >
                 <div
                   className="progress-fill"
                   style={{ width: videoDuration > 0 ? (currentTime / videoDuration) * 100 : 0 }}
-                  onClick={(e: React.MouseEvent) => {
-                    if (!videoRef.current || videoDuration === 0) return
-                    const targetTime = (e.clientX / videoRef.current.clientWidth) * videoDuration
-                    if (typeof targetTime === 'number' && Number.isFinite(targetTime)) {
-                      isProgrammaticChange.current = true
-                      videoRef.current.currentTime = Math.max(0, Math.min(targetTime, videoDuration))
-                      sendPlaybackUpdate('seek', videoRef.current.currentTime)
-                      setCurrentTime(videoRef.current.currentTime)
-                    }
-                  }}
                 />
                 <div
                   className="progress-thumb"
+                  style={{ left: `${videoDuration > 0 ? (currentTime / videoDuration) * 100 : 0}%` }}
                   onMouseDown={(e: React.MouseEvent) => {
                     e.preventDefault()
-                    if (!videoRef.current || videoDuration === 0) return
-                    isProgrammaticChange.current = true
-                    const startX = e.clientX
+                    if (userRole !== 'host' || !isNicknameProvided || connection.wsStatus !== 'connected' || !progressTrackRef.current || videoDuration <= 0) return
                     const onMouseMove = (e: MouseEvent) => {
-                      if (!videoRef.current) return
-                      const clickX = (e.clientX - startX + videoRef.current.clientWidth / 2) / (videoRef.current.clientWidth || 1)
-                      const targetTime = clickX * videoDuration
-                      videoRef.current.currentTime = Math.max(0, Math.min(targetTime, videoDuration))
-                      setCurrentTime(videoRef.current.currentTime)
+                      seekToClientX(e.clientX, false)
                     }
-                    const onMouseUp = () => {
-                      isProgrammaticChange.current = false
+                    const onMouseUp = (e: MouseEvent) => {
+                      seekToClientX(e.clientX, true)
                       document.removeEventListener('mousemove', onMouseMove)
                       document.removeEventListener('mouseup', onMouseUp)
                     }
                     document.addEventListener('mousemove', onMouseMove)
                     document.addEventListener('mouseup', onMouseUp)
-                  }} />
+                  }}
+                  onClick={(e: React.MouseEvent) => e.stopPropagation()}
+                />
               </div>
               <div className="video-timestamps">
                 <span className="video-current-time">
@@ -873,8 +919,24 @@ function RoomPage() {
 
             <section className="panel chat-panel">
               <div className="panel-title pink-title">CHAT <span>● LIVE</span></div>
-              <div className="chat-history" aria-live="polite">{chatMessages.map((message, index) => <div className={`message-row ${message.role === 'system' ? 'other' : 'mine'}`} key={`${message.nickname}-${index}`}><div className="message-meta"><strong>{message.nickname}</strong><time>{message.time}</time></div><div className={`message-bubble ${message.color}`}>{message.text}</div></div>)}</div>
-              <form className="chat-form" onSubmit={(event) => { event.preventDefault(); handleSendChat() }}><label className="sr-only" htmlFor="message">Chat message</label><input id="message" className="chat-input" value={chatInput} onChange={(event) => setChatInput(event.target.value)} placeholder="Say something..." /><button type="submit" className="send-button">SEND</button></form>
+              <div className="chat-history" ref={chatHistoryRef} aria-live="polite">
+                {chatMessages.map((message) => (
+                  <div
+                    className={`message-row ${message.role === 'system' ? 'system' : message.nickname === nickname ? 'mine' : 'other'}`}
+                    key={message.id}
+                  >
+                    <div className="message-meta"><strong>{message.nickname}</strong><time>{message.time}</time></div>
+                    <div className={`message-bubble ${message.color}`}>{message.text}</div>
+                  </div>
+                ))}
+                {chatMessages.length === 0 && <p className="chat-empty">No messages yet. Say hello!</p>}
+              </div>
+              <form className="chat-form" onSubmit={(event) => { event.preventDefault(); handleSendChat() }}>
+                <label className="sr-only" htmlFor="message">Chat message</label>
+                <input id="message" className="chat-input" value={chatInput} onChange={(event) => { setChatInput(event.target.value); setChatError('') }} placeholder={isNicknameProvided ? 'Say something...' : 'Join with a nickname to chat'} />
+                <button type="submit" className="send-button" disabled={!isNicknameProvided || connection.wsStatus !== 'connected'}>SEND</button>
+              </form>
+              {chatError && <p className="chat-error" role="status">{chatError}</p>}
             </section>
           </aside>
         </main>
