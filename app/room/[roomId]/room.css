@@ -325,6 +325,12 @@
   border: 3px solid var(--room-ink);
   background: #fff;
   cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+.progress-track:active {
+  cursor: grabbing;
 }
 
 .progress-track[data-disabled='true'] {

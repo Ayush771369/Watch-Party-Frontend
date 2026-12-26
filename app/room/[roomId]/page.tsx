@@ -317,7 +317,6 @@ function RoomPage() {
   // Playing state for the UI play/pause button
   const [isPlayingState, setIsPlayingState] = useState(true)
   const [autoplayBlocked, setAutoplayBlocked] = useState(false)
-  const [isVideoLoading, setIsVideoLoading] = useState(false)
   const [wasVideoError, setWasVideoError] = useState(false)
   const [videoDuration, setVideoDuration] = useState(0)
   const [currentTime, setCurrentTime] = useState(0)
@@ -328,6 +327,7 @@ function RoomPage() {
   // Video refs
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const progressTrackRef = useRef<HTMLDivElement | null>(null)
+  const isScrubbingRef = useRef(false)
   const chatHistoryRef = useRef<HTMLDivElement | null>(null)
   const latestStateRef = useRef<PlaybackState | null>(null)
 
@@ -463,7 +463,7 @@ function RoomPage() {
     // If video metadata is not ready (duration === 0), retain the latest
     // authoritative state pending metadata load. Do not seek or play yet;
     // handleLoadedMetadata will re-apply this pending state when ready.
-    if (video.readyState < HTMLMediaElement.HAVE_METADATA || !Number.isFinite(video.duration) && !Number.isPositiveInfinity(video.duration) || video.duration === 0) {
+    if (video.readyState < HTMLMediaElement.HAVE_METADATA || Number.isNaN(video.duration) || video.duration === 0) {
       latestStateRef.current = state
       return false
     }
@@ -488,7 +488,7 @@ function RoomPage() {
             if (err && err.name === 'NotAllowedError') {
               // Autoplay blocked by browser; viewer should click "Join playback"
               setAutoplayBlocked(true)
-            } else {
+            } else if (!err || err.name !== 'AbortError') {
               console.error('Failed to start playback:', err)
             }
           })
@@ -512,10 +512,12 @@ function RoomPage() {
     return true
   }, [])
 
-  // Apply each authoritative update and retry once room/video metadata is ready.
+  // Apply authoritative updates; media metadata handlers apply pending state.
   useEffect(() => {
-    if (authoritativePlaybackState) {
-      applyPlaybackState(authoritativePlaybackState)
+    if (!room || !authoritativePlaybackState) { return }
+    const latestState = latestStateRef.current
+    if (latestState) {
+      applyPlaybackState(latestState)
     }
   }, [room, authoritativePlaybackState, applyPlaybackState])
 
@@ -593,43 +595,88 @@ function RoomPage() {
     }
   }
 
-  const seekToClientX = (clientX: number, broadcast: boolean) => {
+  const seekToTime = (targetTime: number, broadcast: boolean) => {
     const video = videoRef.current
-    const track = progressTrackRef.current
-    if (userRole !== 'host' || !isNicknameProvided || connection.wsStatus !== 'connected' || !video || !track || videoDuration <= 0) { return }
+    if (userRole !== 'host' || !isNicknameProvided || connection.wsStatus !== 'connected' || !video || videoDuration <= 0) { return }
 
+    const boundedTime = Math.max(0, Math.min(targetTime, videoDuration))
+    video.currentTime = boundedTime
+    latestStateRef.current = {
+      playback_position_seconds: boundedTime,
+      is_playing: !video.paused,
+    }
+    setCurrentTime(boundedTime)
+    if (broadcast) { sendPlaybackUpdate('seek', boundedTime) }
+  }
+
+  const seekToClientX = (clientX: number, broadcast: boolean) => {
+    const track = progressTrackRef.current
+    if (!track || videoDuration <= 0) { return }
     const bounds = track.getBoundingClientRect()
     if (bounds.width <= 0) { return }
 
     const ratio = Math.max(0, Math.min(1, (clientX - bounds.left) / bounds.width))
-    const targetTime = ratio * videoDuration
-    video.currentTime = targetTime
-    setCurrentTime(targetTime)
-    if (broadcast) { sendPlaybackUpdate('seek', targetTime) }
+    seekToTime(ratio * videoDuration, broadcast)
   }
 
   const handleHostPlaybackToggle = () => {
     const video = videoRef.current
-    if (userRole !== 'host' || !isNicknameProvided || connection.wsStatus !== 'connected' || !video || isVideoLoading) { return }
+    if (userRole !== 'host' || !isNicknameProvided || connection.wsStatus !== 'connected' || !video) { return }
 
     if (video.paused) {
+      latestStateRef.current = {
+        playback_position_seconds: video.currentTime,
+        is_playing: true,
+      }
       const playPromise = video.play()
+      sendPlaybackUpdate('play', video.currentTime)
       if (playPromise && typeof playPromise.then === 'function') {
         playPromise
-          .then(() => { sendPlaybackUpdate('play', video.currentTime) })
           .catch((err) => {
+            if (err && err.name === 'AbortError') { return }
+            latestStateRef.current = {
+              playback_position_seconds: video.currentTime,
+              is_playing: false,
+            }
+            setIsPlayingState(false)
             if (err && err.name === 'NotAllowedError') {
               setAutoplayBlocked(true)
-            } else if (!err || err.name !== 'AbortError') {
+            } else {
               console.error('Failed to start host playback:', err)
             }
+            sendPlaybackUpdate('pause', video.currentTime)
           })
-      } else {
-        sendPlaybackUpdate('play', video.currentTime)
       }
     } else {
+      latestStateRef.current = {
+        playback_position_seconds: video.currentTime,
+        is_playing: false,
+      }
       video.pause()
       sendPlaybackUpdate('pause', video.currentTime)
+    }
+  }
+
+  const handleProgressPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || userRole !== 'host' || !isNicknameProvided || connection.wsStatus !== 'connected' || videoDuration <= 0) { return }
+    e.preventDefault()
+    isScrubbingRef.current = true
+    e.currentTarget.setPointerCapture(e.pointerId)
+    seekToClientX(e.clientX, false)
+  }
+
+  const handleProgressPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isScrubbingRef.current) {
+      seekToClientX(e.clientX, false)
+    }
+  }
+
+  const finishProgressScrub = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isScrubbingRef.current) { return }
+    isScrubbingRef.current = false
+    seekToClientX(e.clientX, true)
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId)
     }
   }
 
@@ -643,7 +690,6 @@ function RoomPage() {
     const video = videoRef.current
     if (!video) { return }
     setVideoDuration(video.duration || 0)
-    setIsVideoLoading(false)
     setCurrentTime(video.currentTime)
 
     // Apply any pending playback state now that video has metadata
@@ -653,17 +699,11 @@ function RoomPage() {
   }, [])
 
   const handlePlaying = useCallback(() => {
-    setIsVideoLoading(false)
     setWasVideoError(false)
     setAutoplayBlocked(false)
   }, [])
 
-  const handleWaiting = useCallback(() => {
-    setIsVideoLoading(true)
-  }, [])
-
   const handleCanPlay = useCallback((e: React.SyntheticEvent) => {
-    setIsVideoLoading(false)
     if (latestStateRef.current) {
       applyPlaybackState(latestStateRef.current)
     }
@@ -671,7 +711,6 @@ function RoomPage() {
 
   const handleError = useCallback((e: React.SyntheticEvent) => {
     setWasVideoError(true)
-    setIsVideoLoading(false)
     console.error('Video playback error:', e)
   }, [])
 
@@ -817,7 +856,6 @@ function RoomPage() {
                   onLoadedMetadata={handleLoadedMetadata}
                   onCanPlay={handleCanPlay}
                   onPlaying={handlePlaying}
-                  onWaiting={handleWaiting}
                   onError={handleError}
                   onSeeked={handleSeeked}
                   playsInline
@@ -856,7 +894,7 @@ function RoomPage() {
                 className="video-play-pause-button"
                 onClick={handleHostPlaybackToggle}
                 aria-label={isHost ? (isPlayingState ? 'Pause playback' : 'Resume playback') : 'Playback is controlled by the host'}
-                disabled={!videoRef.current || isVideoLoading || !isHost || !isNicknameProvided || connection.wsStatus !== 'connected'}
+                disabled={!videoRef.current || !isHost || !isNicknameProvided || connection.wsStatus !== 'connected'}
               >
                 {videoRef.current ? (videoRef.current.paused ? (
                 <span className="play-icon">▶️</span>
@@ -871,7 +909,33 @@ function RoomPage() {
                 className="progress-track"
                 data-disabled={!isHost || !isNicknameProvided || connection.wsStatus !== 'connected'}
                 ref={progressTrackRef}
-                onClick={(e: React.MouseEvent) => seekToClientX(e.clientX, true)}
+                role="slider"
+                aria-label="Playback position"
+                aria-valuemin={0}
+                aria-valuemax={videoDuration}
+                aria-valuenow={currentTime}
+                aria-valuetext={`${formatTime(currentTime)} of ${formatTime(videoDuration)}`}
+                tabIndex={isHost && isNicknameProvided && connection.wsStatus === 'connected' ? 0 : -1}
+                onPointerDown={handleProgressPointerDown}
+                onPointerMove={handleProgressPointerMove}
+                onPointerUp={finishProgressScrub}
+                onPointerCancel={finishProgressScrub}
+                onKeyDown={(e: React.KeyboardEvent<HTMLDivElement>) => {
+                  if (videoDuration <= 0) { return }
+                  const step = e.shiftKey ? 10 : 5
+                  const nextTime = e.key === 'ArrowRight'
+                    ? Math.min(videoDuration, currentTime + step)
+                    : e.key === 'ArrowLeft'
+                      ? Math.max(0, currentTime - step)
+                      : e.key === 'Home'
+                        ? 0
+                        : e.key === 'End'
+                          ? videoDuration
+                          : null
+                  if (nextTime === null) { return }
+                  e.preventDefault()
+                  seekToTime(nextTime, true)
+                }}
               >
                 <div
                   className="progress-fill"
@@ -880,21 +944,7 @@ function RoomPage() {
                 <div
                   className="progress-thumb"
                   style={{ left: `${videoDuration > 0 ? (currentTime / videoDuration) * 100 : 0}%` }}
-                  onMouseDown={(e: React.MouseEvent) => {
-                    e.preventDefault()
-                    if (userRole !== 'host' || !isNicknameProvided || connection.wsStatus !== 'connected' || !progressTrackRef.current || videoDuration <= 0) return
-                    const onMouseMove = (e: MouseEvent) => {
-                      seekToClientX(e.clientX, false)
-                    }
-                    const onMouseUp = (e: MouseEvent) => {
-                      seekToClientX(e.clientX, true)
-                      document.removeEventListener('mousemove', onMouseMove)
-                      document.removeEventListener('mouseup', onMouseUp)
-                    }
-                    document.addEventListener('mousemove', onMouseMove)
-                    document.addEventListener('mouseup', onMouseUp)
-                  }}
-                  onClick={(e: React.MouseEvent) => e.stopPropagation()}
+                  aria-hidden="true"
                 />
               </div>
               <div className="video-timestamps">
