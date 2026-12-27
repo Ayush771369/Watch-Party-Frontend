@@ -17,11 +17,6 @@ interface UploadResult {
   video_id: string
 }
 
-interface RoomCreationResult {
-  room_id: string
-}
-
-
 const features = [
   { number: '1', title: 'DROP A VIDEO', description: 'Upload it once. We open the room.', tone: 'yellow' },
   { number: '2', title: 'GRAB THE LINK', description: 'Send it to your friends. No sign-up.', tone: 'cream' },
@@ -35,9 +30,7 @@ export default function Page() {
   const [uploading, setUploading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(0)
   const [uploadResult, setUploadResult] = useState<UploadResult | null>(null)
-  const [roomResult, setRoomResult] = useState<RoomCreationResult | null>(null)
   const [error, setError] = useState('')
-  const [copied, setCopied] = useState(false)
   const [isDragging, setIsDragging] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const dragDepthRef = useRef(0)
@@ -53,8 +46,6 @@ export default function Page() {
   const validateAndSetFile = (file: File) => {
     setError('')
     setUploadResult(null)
-    setRoomResult(null)
-    setCopied(false)
 
     if (!file) {
       return false
@@ -122,8 +113,6 @@ export default function Page() {
     setUploading(true)
     setError('')
     setUploadResult(null)
-    setRoomResult(null)
-    setCopied(false)
     setUploadProgress(0)
 
     const formData = new FormData()
@@ -201,7 +190,6 @@ export default function Page() {
 
     setCreatingRoom(true)
     setError('')
-    setCopied(false)
 
     try {
       // Generate a one-time host secret (backend stores only a bcrypt hash).
@@ -226,7 +214,6 @@ export default function Page() {
       }
 
       const roomData = await response.json()
-      setRoomResult(roomData)
 
       // Stash the plaintext secret — the backend only kept the hash, so this is
       // the sole copy that can prove this browser created the room.
@@ -236,11 +223,9 @@ export default function Page() {
         console.error('Failed to save host secret:', (err as Error).message || err)
       }
 
-      // Construct room URL and copy to clipboard
+      // Copy the invite link without delaying navigation to the room.
       const roomUrl = `${FRONTEND_BASE_URL}/room/${roomData.room_id}`
-      await copyToClipboard(roomUrl)
-
-      // Navigate to room page
+      void copyToClipboard(roomUrl)
       router.push(`/room/${roomData.room_id}`)
     } catch (err) {
       setError((err as Error).message || 'Failed to create room')
@@ -265,13 +250,12 @@ export default function Page() {
   }
 
   const busy = uploading || creatingRoom
+  const processingUpload = uploading && uploadProgress >= 100
 
   // Copy invite link to clipboard
   const copyToClipboard = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 3000)
     } catch (err) {
       console.error('Failed to copy to clipboard:', (err as Error).message || err)
       // Fallback for older browsers
@@ -283,8 +267,6 @@ export default function Page() {
       textArea.select()
       try {
         document.execCommand('copy')
-        setCopied(true)
-        setTimeout(() => setCopied(false), 3000)
       } catch (fallbackErr) {
         console.error('Fallback copy failed:', fallbackErr)
       }
@@ -296,8 +278,6 @@ export default function Page() {
     setSelectedFile(null)
     setError('')
     setUploadResult(null)
-    setRoomResult(null)
-    setCopied(false)
     setIsDragging(false)
     dragDepthRef.current = 0
     if (fileInputRef.current) {
@@ -323,7 +303,9 @@ export default function Page() {
         <div className="control-stack">
           {/* v0-inspired upload-card */}
           <section className="upload-card">
-            <h2 className="upload-card-heading">DROP YOUR MOVIE</h2>
+            <h2 className="upload-card-heading">
+              {uploadResult ? 'VIDEO READY' : 'DROP YOUR MOVIE'}
+            </h2>
             <div
               className={`drop-zone ${isDragging ? 'dragging' : ''} ${busy ? 'dropzone-disabled' : ''}`}
               onDragEnter={handleDragEnter}
@@ -346,27 +328,30 @@ export default function Page() {
                   <p className="dropzone-title">Release to add your video</p>
                 ) : (
                   <label className="dropzone-title" htmlFor="video-file">
-                    {selectedFile?.name ?? 'Drag a video here, or browse files'}
+                    {uploadResult
+                      ? `${uploadResult.filename} is ready — create a room to watch`
+                      : selectedFile?.name ?? 'Drag a video here, or browse files'}
                   </label>
                 )}
               </div>
             </div>
             {uploading && (
               <div className="upload-progress">
-                <p className="upload-progress-label">
-                  UPLOADING… {uploadProgress}%
+                <p className="upload-progress-label" aria-live="polite">
+                  {processingUpload ? 'PROCESSING VIDEO…' : `UPLOADING… ${uploadProgress}%`}
                 </p>
                 <div
-                  className="upload-progress-track"
+                  className={`upload-progress-track ${processingUpload ? 'is-processing' : ''}`}
                   role="progressbar"
-                  aria-valuenow={uploadProgress}
                   aria-valuemin={0}
-                  aria-valuemax={100}
+                  aria-valuemax={processingUpload ? undefined : 100}
+                  aria-valuenow={processingUpload ? undefined : uploadProgress}
+                  aria-valuetext={processingUpload ? 'Processing video' : `Uploading ${uploadProgress}%`}
                   aria-label="Upload progress"
                 >
                   <div
                     className="upload-progress-fill"
-                    style={{ width: `${uploadProgress}%` }}
+                    style={{ width: processingUpload ? '35%' : `${uploadProgress}%` }}
                   />
                 </div>
               </div>
@@ -385,9 +370,15 @@ export default function Page() {
             >
               {creatingRoom
                 ? 'CREATING ROOM…'
-                : uploadResult || uploading || !selectedFile
-                  ? 'CREATE ROOM!'
-                  : 'UPLOAD VIDEO'}
+                : processingUpload
+                  ? 'PROCESSING VIDEO…'
+                  : uploading
+                    ? `UPLOADING… ${uploadProgress}%`
+                    : uploadResult
+                      ? 'CREATE ROOM & WATCH'
+                      : !selectedFile
+                        ? 'CREATE ROOM!'
+                        : 'UPLOAD VIDEO'}
             </button>
           </section>
 
@@ -413,24 +404,6 @@ export default function Page() {
                     Try again
                   </button>
                 )}
-              </div>
-            </div>
-          )}
-
-          {roomResult && (
-            <div className="room-success-message" role="status">
-              <svg className="success-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-                <polyline points="9 22 9 12 15 12 15 22" />
-              </svg>
-              <div className="success-content">
-                <p className="success-title">Room created!</p>
-                <p className="success-detail">
-                  <strong>Room ID:</strong> <code>{roomResult.room_id}</code>
-                </p>
-                <p className="success-detail copied-notice">
-                  {copied ? '✓ Link copied to clipboard!' : 'Copying link…'}
-                </p>
               </div>
             </div>
           )}
