@@ -318,6 +318,8 @@ function RoomPage() {
   const [isPlayingState, setIsPlayingState] = useState(true)
   const [autoplayBlocked, setAutoplayBlocked] = useState(false)
   const [wasVideoError, setWasVideoError] = useState(false)
+  const [isFullscreen, setIsFullscreen] = useState(false)
+  const [isFullscreenControlVisible, setIsFullscreenControlVisible] = useState(true)
   const [videoDuration, setVideoDuration] = useState(0)
   const [currentTime, setCurrentTime] = useState(0)
   const [authoritativePlaybackState, setAuthoritativePlaybackState] = useState<PlaybackState | null>(null)
@@ -326,6 +328,7 @@ function RoomPage() {
 
   // Video refs
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  const videoViewportRef = useRef<HTMLDivElement | null>(null)
   const progressTrackRef = useRef<HTMLDivElement | null>(null)
   const isScrubbingRef = useRef(false)
   const chatHistoryRef = useRef<HTMLDivElement | null>(null)
@@ -431,6 +434,17 @@ function RoomPage() {
     if (history) { history.scrollTop = history.scrollHeight }
   }, [chatMessages])
 
+  useEffect(() => {
+    const updateFullscreenState = () => {
+      const enteredFullscreen = document.fullscreenElement === videoViewportRef.current
+      setIsFullscreen(enteredFullscreen)
+      setIsFullscreenControlVisible(!enteredFullscreen)
+    }
+
+    document.addEventListener('fullscreenchange', updateFullscreenState)
+    return () => document.removeEventListener('fullscreenchange', updateFullscreenState)
+  }, [])
+
   // ---- Room details fetching — in RoomPage, outside the hook ----
   // Runs once per roomId effect setup, NOT on every WebSocket reconnection.
   useEffect(() => {
@@ -473,34 +487,34 @@ function RoomPage() {
       const boundedTarget = Number.isFinite(video.duration)
         ? Math.min(target, video.duration)
         : target
-      video.currentTime = Math.max(0, boundedTarget)
+      const safeTarget = Math.max(0, boundedTarget)
+      if (Math.abs(video.currentTime - safeTarget) > 0.1) {
+        video.currentTime = safeTarget
+      }
     }
 
     if (state.is_playing) {
-      // Attempt to play; handle autoplay policies gracefully
-      const playPromise = video.play()
-      if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise
-          .then(() => {
-            setAutoplayBlocked(false)
-          })
-          .catch((err) => {
-            if (err && err.name === 'NotAllowedError') {
-              // Autoplay blocked by browser; viewer should click "Join playback"
-              setAutoplayBlocked(true)
-            } else if (!err || err.name !== 'AbortError') {
-              console.error('Failed to start playback:', err)
-            }
-          })
-          .finally(() => {
-            // Always re-apply the authoritative position after play attempt
-            if (videoRef.current) {
-              setCurrentTime(videoRef.current.currentTime)
-            }
-          })
+      if (video.paused) {
+        const playPromise = video.play()
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise
+            .then(() => {
+              setAutoplayBlocked(false)
+            })
+            .catch((err) => {
+              if (err && err.name === 'NotAllowedError') {
+                // Autoplay blocked by browser; viewer should click "Join playback"
+                setAutoplayBlocked(true)
+              } else if (!err || err.name !== 'AbortError') {
+                console.error('Failed to start playback:', err)
+              }
+            })
+        }
       }
     } else {
-      video.pause()
+      if (!video.paused) {
+        video.pause()
+      }
       setAutoplayBlocked(false)
     }
 
@@ -703,12 +717,6 @@ function RoomPage() {
     setAutoplayBlocked(false)
   }, [])
 
-  const handleCanPlay = useCallback((e: React.SyntheticEvent) => {
-    if (latestStateRef.current) {
-      applyPlaybackState(latestStateRef.current)
-    }
-  }, [applyPlaybackState])
-
   const handleError = useCallback((e: React.SyntheticEvent) => {
     setWasVideoError(true)
     console.error('Video playback error:', e)
@@ -732,6 +740,37 @@ function RoomPage() {
         })
     }
   }
+
+  const handleFullscreenToggle = useCallback(async () => {
+    const viewport = videoViewportRef.current
+    if (!viewport) { return }
+
+    try {
+      if (document.fullscreenElement === viewport) {
+        await document.exitFullscreen()
+      } else {
+        await viewport.requestFullscreen()
+      }
+    } catch (err) {
+      console.error('Could not toggle video fullscreen:', err)
+    }
+  }, [])
+
+  useEffect(() => {
+    const handleFullscreenShortcut = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== 'f' || event.altKey || event.ctrlKey || event.metaKey) { return }
+      if (event.target instanceof HTMLElement &&
+        (event.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName))) {
+        return
+      }
+
+      event.preventDefault()
+      void handleFullscreenToggle()
+    }
+
+    window.addEventListener('keydown', handleFullscreenShortcut)
+    return () => window.removeEventListener('keydown', handleFullscreenShortcut)
+  }, [handleFullscreenToggle])
 
   // Copy invite link to clipboard
   const handleCopyInviteLink = async () => {
@@ -791,6 +830,10 @@ function RoomPage() {
     )
   }
 
+  const progressPercent = videoDuration > 0
+    ? Math.max(0, Math.min(100, (currentTime / videoDuration) * 100))
+    : 0
+
   return (
     <div className="room-page">
       <div className="ambient-glow ambient-glow-top"></div>
@@ -830,9 +873,37 @@ function RoomPage() {
 
         <main className="room-main-content">
           <section className="cinema-stage">
-            <div className="video-viewport">
-              <div className="now-showing-ribbon">{room?.filename ? `NOW SHOWING: ${room.filename}` : 'NOW SHOWING'}</div>
+            <div className="video-viewport" ref={videoViewportRef}>
+              {!isFullscreen && (
+                <div className="now-showing-ribbon">{room?.filename ? `NOW SHOWING: ${room.filename}` : 'NOW SHOWING'}</div>
+              )}
               <div className="halftone" aria-hidden="true" />
+              {room && (
+                <div
+                  className={`fullscreen-control-hotspot${isFullscreen ? ' is-fullscreen' : ''}`}
+                  onPointerEnter={() => isFullscreen && setIsFullscreenControlVisible(true)}
+                  onPointerLeave={() => isFullscreen && setIsFullscreenControlVisible(false)}
+                >
+                  <button
+                    type="button"
+                    className={`fullscreen-toggle${isFullscreen && !isFullscreenControlVisible ? ' is-hidden' : ''}`}
+                    onClick={handleFullscreenToggle}
+                    aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+                    title={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+                    aria-pressed={isFullscreen}
+                    aria-hidden={isFullscreen && !isFullscreenControlVisible}
+                    tabIndex={isFullscreen && !isFullscreenControlVisible ? -1 : 0}
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      {isFullscreen ? (
+                        <path d="M8 3v5H3M16 3v5h5M8 21v-5H3m13 5v-5h5" />
+                      ) : (
+                        <path d="M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5" />
+                      )}
+                    </svg>
+                  </button>
+                </div>
+              )}
 
               {/* Central play button - appears when playback is paused, disappears during active playback */}
               {room && !isPlayingState && (
@@ -854,7 +925,6 @@ function RoomPage() {
                   onPause={handlePause}
                   onTimeUpdate={handleTimeUpdate}
                   onLoadedMetadata={handleLoadedMetadata}
-                  onCanPlay={handleCanPlay}
                   onPlaying={handlePlaying}
                   onError={handleError}
                   onSeeked={handleSeeked}
@@ -939,11 +1009,11 @@ function RoomPage() {
               >
                 <div
                   className="progress-fill"
-                  style={{ width: videoDuration > 0 ? (currentTime / videoDuration) * 100 : 0 }}
+                  style={{ width: `${progressPercent}%` }}
                 />
                 <div
                   className="progress-thumb"
-                  style={{ left: `${videoDuration > 0 ? (currentTime / videoDuration) * 100 : 0}%` }}
+                  style={{ left: `${progressPercent}%` }}
                   aria-hidden="true"
                 />
               </div>

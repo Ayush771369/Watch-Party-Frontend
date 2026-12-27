@@ -185,6 +185,15 @@
   box-shadow: 8px 9px 0 var(--room-ink);
 }
 
+.video-viewport:fullscreen {
+  width: 100vw;
+  height: 100vh;
+  aspect-ratio: auto;
+  border: 0;
+  background: #111;
+  box-shadow: none;
+}
+
 .video-player {
   position: absolute;
   inset: 0;
@@ -221,6 +230,59 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   transform: rotate(-2deg);
+}
+
+.fullscreen-control-hotspot {
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  right: 0;
+  width: 82px;
+  height: 82px;
+  box-sizing: border-box;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  padding: 16px;
+}
+
+.fullscreen-toggle {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 3px solid var(--room-ink);
+  box-shadow: 4px 5px 0 var(--room-ink);
+  color: var(--room-ink);
+  background: var(--room-cyan);
+  cursor: pointer;
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+
+.fullscreen-toggle.is-hidden {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.fullscreen-toggle:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: 6px 7px 0 var(--room-ink);
+}
+
+.fullscreen-toggle:focus-visible {
+  outline: 3px solid var(--room-yellow);
+  outline-offset: 4px;
+}
+
+.fullscreen-toggle svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: square;
+  stroke-linejoin: miter;
+  stroke-width: 2.5;
 }
 
 .central-play-button {
