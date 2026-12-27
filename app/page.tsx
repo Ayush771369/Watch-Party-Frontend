@@ -36,6 +36,7 @@ export default function Page() {
   const [uploading, setUploading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(0)
   const [uploadResult, setUploadResult] = useState<UploadResult | null>(null)
+  const [showUploadSuccessPopup, setShowUploadSuccessPopup] = useState(false)
   const [roomResult, setRoomResult] = useState<RoomCreationResult | null>(null)
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
@@ -54,6 +55,7 @@ export default function Page() {
   const validateAndSetFile = (file: File) => {
     setError('')
     setUploadResult(null)
+    setShowUploadSuccessPopup(false)
     setRoomResult(null)
     setCopied(false)
 
@@ -124,6 +126,7 @@ export default function Page() {
     setUploading(true)
     setError('')
     setUploadResult(null)
+    setShowUploadSuccessPopup(false)
     setRoomResult(null)
     setCopied(false)
     setUploadProgress(0)
@@ -176,6 +179,7 @@ export default function Page() {
 
       const result = await uploadPromise
       setUploadResult(result as UploadResult | null)
+      setShowUploadSuccessPopup(true)
       setSelectedFile(null)
       setFileName('')
       if (fileInputRef.current) {
@@ -300,6 +304,7 @@ export default function Page() {
     setFileName('')
     setError('')
     setUploadResult(null)
+    setShowUploadSuccessPopup(false)
     setRoomResult(null)
     setCopied(false)
     setIsDragging(false)
@@ -411,22 +416,30 @@ Choose video
             </div>
           )}
 
-          {uploadResult && (
-            <div className="success-message" role="status">
-              <svg className="success-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-                <polyline points="22 4 12 14.01 9 11.01" />
-              </svg>
-              <div className="success-content">
-                <p className="success-title">Upload complete!</p>
-                <p className="success-detail">
-                  <strong>Filename:</strong> {uploadResult.filename}
-                </p>
-                <p className="success-detail video-id">
-                  <strong>Video ID:</strong> <code>{uploadResult.video_id}</code>
-                </p>
-              </div>
-            </div>
+          {uploadResult && showUploadSuccessPopup && !roomResult && (
+            <aside className="upload-ready-toast" role="status" aria-live="polite">
+              <button
+                type="button"
+                className="upload-ready-dismiss"
+                onClick={() => setShowUploadSuccessPopup(false)}
+                aria-label="Dismiss upload confirmation"
+              >
+                ×
+              </button>
+              <p className="upload-ready-label">UPLOAD COMPLETE</p>
+              <h2>Movie night is ready.</h2>
+              <p className="upload-ready-copy">
+                {uploadResult.filename} is ready. Create a room and head in to watch.
+              </p>
+              <button
+                type="button"
+                className="upload-ready-action"
+                onClick={handleCreateRoom}
+                disabled={creatingRoom}
+              >
+                {creatingRoom ? 'CREATING ROOM…' : 'CREATE ROOM & WATCH'}
+              </button>
+            </aside>
           )}
 
           {roomResult && (
@@ -454,7 +467,7 @@ Choose video
               </button>
             )}
 
-            {uploadResult && !roomResult && (
+            {uploadResult && !roomResult && !showUploadSuccessPopup && (
               <button onClick={handleCreateRoom} disabled={creatingRoom} className="create-room-btn">
                 {creatingRoom ? 'Creating your room…' : 'Create my watch party'}
               </button>
