@@ -31,12 +31,10 @@ const features = [
 export default function Page() {
   const router = useRouter()
   const inputRef = useRef<HTMLInputElement>(null)
-  const [fileName, setFileName] = useState('')
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [uploading, setUploading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(0)
   const [uploadResult, setUploadResult] = useState<UploadResult | null>(null)
-  const [showUploadSuccessPopup, setShowUploadSuccessPopup] = useState(false)
   const [roomResult, setRoomResult] = useState<RoomCreationResult | null>(null)
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
@@ -55,7 +53,6 @@ export default function Page() {
   const validateAndSetFile = (file: File) => {
     setError('')
     setUploadResult(null)
-    setShowUploadSuccessPopup(false)
     setRoomResult(null)
     setCopied(false)
 
@@ -75,7 +72,6 @@ export default function Page() {
     }
 
     setSelectedFile(file)
-    setFileName(file.name)
     return true
   }
 
@@ -126,7 +122,6 @@ export default function Page() {
     setUploading(true)
     setError('')
     setUploadResult(null)
-    setShowUploadSuccessPopup(false)
     setRoomResult(null)
     setCopied(false)
     setUploadProgress(0)
@@ -179,9 +174,7 @@ export default function Page() {
 
       const result = await uploadPromise
       setUploadResult(result as UploadResult | null)
-      setShowUploadSuccessPopup(true)
       setSelectedFile(null)
-      setFileName('')
       if (fileInputRef.current) {
         fileInputRef.current.value = ''
       }
@@ -301,10 +294,8 @@ export default function Page() {
 
   const handleReset = () => {
     setSelectedFile(null)
-    setFileName('')
     setError('')
     setUploadResult(null)
-    setShowUploadSuccessPopup(false)
     setRoomResult(null)
     setCopied(false)
     setIsDragging(false)
@@ -326,7 +317,6 @@ export default function Page() {
             <h1 className="hero-title">
               <span className="party-cream">PARTY!</span>
             </h1>
-            <p className="tagline">Bring your video. Invite your people. Press play together.</p>
           </div>
         </div>
 
@@ -353,49 +343,60 @@ export default function Page() {
               />
               <div className="dropzone-inner">
                 {isDragging ? (
-                  <>
-                    <p className="dropzone-title">Release to add your video</p>
-                  </>
+                  <p className="dropzone-title">Release to add your video</p>
                 ) : (
-                  <>
-                    <p className="dropzone-title">Drop your video here</p>
-                    <span className="dropzone-cta" onClick={() => fileInputRef.current?.click()}>
-Choose video
-</span>
-                    <p className="dropzone-formats">
-                      <span className="formats-label">Supported formats:</span> MP4 · WebM · MKV · MOV · AVI
-                    </p>
-                  </>
+                  <label className="dropzone-title" htmlFor="video-file">
+                    {selectedFile?.name ?? 'Drag a video here, or browse files'}
+                  </label>
                 )}
               </div>
             </div>
+            {uploading && (
+              <div className="upload-progress">
+                <p className="upload-progress-label">
+                  UPLOADING… {uploadProgress}%
+                </p>
+                <div
+                  className="upload-progress-track"
+                  role="progressbar"
+                  aria-valuenow={uploadProgress}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label="Upload progress"
+                >
+                  <div
+                    className="upload-progress-fill"
+                    style={{ width: `${uploadProgress}%` }}
+                  />
+                </div>
+              </div>
+            )}
+            <button
+              type="button"
+              className="upload-card-action"
+              onClick={() => {
+                if (uploadResult) {
+                  handleCreateRoom()
+                } else if (selectedFile) {
+                  handleUpload(selectedFile)
+                }
+              }}
+              disabled={busy || (!uploadResult && !selectedFile)}
+            >
+              {creatingRoom
+                ? 'CREATING ROOM…'
+                : uploadResult || uploading || !selectedFile
+                  ? 'CREATE ROOM!'
+                  : 'UPLOAD VIDEO'}
+            </button>
           </section>
 
           <div className="room-panel">
             <p>GOT A ROOM CODE?</p>
-            <input type="text" placeholder="Enter room code" className="room-code-input" />
-            <button className="jump-in-btn">JUMP IN</button>
-          </div>
-
-          <div className="progress-container">
-            {uploading && (
-              <div
-                className="progress-bar"
-                role="progressbar"
-                aria-valuenow={uploadProgress}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-label="Upload progress"
-              >
-                <div
-                  className="progress-fill"
-                  style={{ width: `${uploadProgress}%` }}
-                />
-                <span className="progress-text">
-                  {uploadProgress < 100 ? `Uploading… ${uploadProgress}%` : 'Processing…'}
-                </span>
-              </div>
-            )}
+            <div className="room-code-row">
+              <input type="text" placeholder="Enter room code" className="room-code-input" />
+              <button className="jump-in-btn">JUMP IN</button>
+            </div>
           </div>
 
           {error && (
@@ -414,32 +415,6 @@ Choose video
                 )}
               </div>
             </div>
-          )}
-
-          {uploadResult && showUploadSuccessPopup && !roomResult && (
-            <aside className="upload-ready-toast" role="status" aria-live="polite">
-              <button
-                type="button"
-                className="upload-ready-dismiss"
-                onClick={() => setShowUploadSuccessPopup(false)}
-                aria-label="Dismiss upload confirmation"
-              >
-                ×
-              </button>
-              <p className="upload-ready-label">UPLOAD COMPLETE</p>
-              <h2>Movie night is ready.</h2>
-              <p className="upload-ready-copy">
-                {uploadResult.filename} is ready. Create a room and head in to watch.
-              </p>
-              <button
-                type="button"
-                className="upload-ready-action"
-                onClick={handleCreateRoom}
-                disabled={creatingRoom}
-              >
-                {creatingRoom ? 'CREATING ROOM…' : 'CREATE ROOM & WATCH'}
-              </button>
-            </aside>
           )}
 
           {roomResult && (
@@ -461,19 +436,7 @@ Choose video
           )}
 
           <div className="button-group">
-            {selectedFile && !uploadResult && (
-              <button onClick={() => handleUpload(selectedFile)} disabled={busy} className="upload-btn">
-                {uploading ? `Uploading… ${uploadProgress}%` : 'Upload video'}
-              </button>
-            )}
-
-            {uploadResult && !roomResult && !showUploadSuccessPopup && (
-              <button onClick={handleCreateRoom} disabled={creatingRoom} className="create-room-btn">
-                {creatingRoom ? 'Creating your room…' : 'Create my watch party'}
-              </button>
-            )}
-
-            {(selectedFile || uploadResult || error) && (
+            {error && (
               <button onClick={handleReset} disabled={busy} className="reset-btn">
                 Start over
               </button>
