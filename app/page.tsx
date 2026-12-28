@@ -436,34 +436,67 @@ export default function Page() {
             </div>
           </div>
 
-          {error && (
-            <div className="error-message" role="alert">
-              <svg className="error-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="10" />
-                <line x1="15" y1="9" x2="9" y2="15" />
-                <line x1="9" y1="9" x2="15" y2="15" />
-              </svg>
-              <div className="error-content">
-                <span>{error}</span>
-                {selectedFile && !uploading && (
-                  <button type="button" onClick={() => handleUpload(selectedFile!)} className="retry-btn">
-                    Try again
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          <div className="button-group">
-            {error && (
-              <button onClick={handleReset} disabled={busy} className="reset-btn">
-                Start over
-              </button>
-            )}
-          </div>
         </div>
       </section>
 
+      {error && (
+        <div
+          className="error-overlay"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setError('')
+            }
+          }}
+        >
+          <section
+            className="error-dialog"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="upload-error-title"
+            aria-describedby="upload-error-message"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                setError('')
+              }
+            }}
+          >
+            <div className="error-dialog-topline">
+              <p className="error-dialog-kicker">WATCH PARTY · FILE CHECK</p>
+              <button
+                type="button"
+                className="error-dialog-close"
+                onClick={() => setError('')}
+                autoFocus
+              >
+                CLOSE
+              </button>
+            </div>
+            <h2 id="upload-error-title">
+              {error.startsWith('Invalid file type') ? 'WRONG FILE TYPE!' : 'UH-OH!'}
+            </h2>
+            <p id="upload-error-message" className="error-dialog-message">{error}</p>
+            <div className="error-dialog-actions">
+              {selectedFile && !uploading && (
+                <button
+                  type="button"
+                  className="error-dialog-retry"
+                  onClick={() => handleUpload(selectedFile)}
+                >
+                  TRY AGAIN
+                </button>
+              )}
+              <button
+                type="button"
+                className="error-dialog-reset"
+                onClick={handleReset}
+                disabled={busy}
+              >
+                START OVER
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
 
          {/* v0-inspired benefits section — separate 3-column grid below top-grid */}
         <section className="features">
