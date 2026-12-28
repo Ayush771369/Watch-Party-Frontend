@@ -17,6 +17,20 @@ interface UploadResult {
   video_id: string
 }
 
+interface UploadAcceptedResponse {
+  filename: string
+  job_id: string
+  status: 'queued'
+}
+
+interface UploadJobStatus {
+  filename: string
+  job_id: string
+  status: 'queued' | 'processing' | 'completed' | 'failed'
+  video_id: string | null
+  error: string | null
+}
+
 const features = [
   { number: '1', title: 'DROP A VIDEO', description: 'Upload it once. We open the room.', tone: 'yellow' },
   { number: '2', title: 'GRAB THE LINK', description: 'Send it to your friends. No sign-up.', tone: 'cream' },
@@ -109,6 +123,32 @@ export default function Page() {
     validateAndSetFile(e.dataTransfer.files[0])
   }
 
+  const waitForUploadProcessing = async (jobId: string): Promise<UploadResult> => {
+    while (true) {
+      const response = await fetch(`${API_BASE_URL}/videos/upload/${encodeURIComponent(jobId)}`)
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}))
+        throw new Error(errorData.detail || `Failed to check video processing status (${response.status})`)
+      }
+
+      const job = await response.json() as UploadJobStatus
+      if (job.status === 'completed') {
+        if (!job.video_id) {
+          throw new Error('Video processing completed without a video ID.')
+        }
+        return { video_id: job.video_id, filename: job.filename }
+      }
+      if (job.status === 'failed') {
+        throw new Error(job.error || 'Video processing failed.')
+      }
+      if (job.status !== 'queued' && job.status !== 'processing') {
+        throw new Error(`Unexpected video processing status: ${job.status}`)
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+    }
+  }
+
   const handleUpload = async (file: File) => {
     setUploading(true)
     setError('')
@@ -130,12 +170,16 @@ export default function Page() {
       })
 
       // Create promise for XHR
-      const uploadPromise = new Promise((resolve, reject) => {
+      const uploadPromise = new Promise<UploadAcceptedResponse>((resolve, reject) => {
         xhr.addEventListener('load', () => {
           if (xhr.status >= 200 && xhr.status < 300) {
             try {
               const response = JSON.parse(xhr.responseText)
-              resolve(response)
+              if (typeof response.job_id !== 'string' || typeof response.filename !== 'string' || response.status !== 'queued') {
+                reject(new Error('The server returned an invalid upload job.'))
+                return
+              }
+              resolve(response as UploadAcceptedResponse)
             } catch {
               reject(new Error('Failed to parse server response'))
             }
@@ -161,8 +205,10 @@ export default function Page() {
       xhr.open('POST', `${API_BASE_URL}/videos/upload`)
       xhr.send(formData)
 
-      const result = await uploadPromise
-      setUploadResult(result as UploadResult | null)
+      const acceptedJob = await uploadPromise
+      setUploadProgress(100)
+      const result = await waitForUploadProcessing(acceptedJob.job_id)
+      setUploadResult(result)
       setSelectedFile(null)
       if (fileInputRef.current) {
         fileInputRef.current.value = ''
