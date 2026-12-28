@@ -1,1 +1,0 @@
-- [room-page-migration-report](memory/room-page-migration-report.md) — Mapping of novus-main room page visual sections to Lumina functionality, identifying what exists and what is missing.
