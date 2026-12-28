@@ -67,7 +67,7 @@ button { cursor: pointer; }
 @media (max-width: 620px) { .upload-card { padding: 22px 18px 26px; } .upload-card-action { min-height: 52px; } .room-code-row { gap: 8px; } .room-panel { padding: 18px; } .room-panel input { padding: 8px; } .room-panel .jump-in-btn { padding: 8px 10px; } }
 
 .error-overlay { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 24px; background: rgba(23, 23, 23, .68); }
-.error-dialog { width: min(100%, 520px); padding: clamp(24px, 5vw, 40px); border: 5px solid var(--ink); box-shadow: 12px 12px 0 var(--ink); background: var(--cream); transform: rotate(-1deg); }
+.error-dialog { width: min(100%, 520px); max-height: calc(100dvh - 48px); overflow-y: auto; padding: clamp(24px, 5vw, 40px); border: 5px solid var(--ink); box-shadow: 12px 12px 0 var(--ink); background: var(--cream); transform: rotate(-1deg); }
 .error-dialog-topline { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .error-dialog-kicker { display: inline-block; margin: 0; padding: 7px 10px 5px; border: 3px solid var(--ink); background: var(--yellow); font: 800 15px/1 'Barlow Condensed', sans-serif; letter-spacing: .8px; }
 .error-dialog-close, .error-dialog-actions button { min-height: 42px; padding: 8px 13px; border: 3px solid var(--ink); box-shadow: 4px 5px 0 var(--ink); color: var(--ink); font: 900 18px/1 'Barlow Condensed', sans-serif; letter-spacing: .5px; }
@@ -79,4 +79,4 @@ button { cursor: pointer; }
 .error-dialog-reset { background: var(--pink); }
 .error-dialog-close:hover, .error-dialog-actions button:hover:not(:disabled) { transform: translate(-2px, -2px); box-shadow: 6px 7px 0 var(--ink); }
 .error-dialog-actions button:disabled { cursor: not-allowed; opacity: .7; }
-@media (max-width: 480px) { .error-overlay { padding: 18px; } .error-dialog { padding: 22px 18px; border-width: 4px; box-shadow: 8px 9px 0 var(--ink); } .error-dialog-kicker { font-size: 13px; } .error-dialog-message { font-size: 15px; } }
+@media (max-width: 480px) { .error-overlay { padding: 18px; } .error-dialog { max-height: calc(100dvh - 36px); padding: 22px 18px; border-width: 4px; box-shadow: 8px 9px 0 var(--ink); } .error-dialog-kicker { font-size: 13px; } .error-dialog-message { font-size: 15px; } }
